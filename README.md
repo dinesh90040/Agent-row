@@ -34,9 +34,9 @@ source .venv/bin/activate
 pip install -r requirements.txt
 # (or: pip install pyyaml python-dotenv pytest openai httpx)
 
-# 4. (Optional) Configure environment variables for live LLM API
+# 4. Configure environment variables for live LLM API (Groq or OpenAI)
 cp .env.example .env
-# Edit .env and supply your OPENAI_API_KEY if testing against live external models
+# Edit .env and supply your GROQ_API_KEY (or OPENAI_API_KEY)
 ```
 
 ### Running the Streamlit Web Application (Default Frontend)
@@ -48,9 +48,13 @@ streamlit run streamlit_app.py
 ```
 
 The Streamlit UI provides:
-1. **💬 Customer Support Chat**: Multi-turn conversation with real-time response rendering, citation badges (`📄 filename.md ➔ Heading`), conflict warnings, and human handoff alert banners.
-2. **🔍 Turn Inspector / Observability**: Deep inspection of the latest turn trace, retrieved chunks with raw/boosted similarity scores, and sanitized tool execution logs.
-3. **📊 Interactive Evaluation Dashboard**: Run all 21 evaluation cases with one click and view categorized breakdown metrics directly in the browser.
+1. **⚡ Provider & Inference Switcher**: Seamlessly switch between **Groq Cloud** (ultra-fast `openai/gpt-oss-120b`, `qwen/qwen3.8-27b`), **OpenAI**, and the **Offline Deterministic Engine**, with live latency/connectivity testing.
+2. **💬 Customer Support Chat**: Multi-turn conversation with real-time response streaming, citation badges (`📄 filename.md ➔ Heading`), conflict warnings, human handoff alert banners, and 1-click JSON/Markdown export.
+3. **🔍 Turn Inspector / Observability**: Deep inspection of the latest turn trace, retrieved chunks with raw/boosted similarity scores, and sanitized tool execution logs.
+4. **📚 Knowledge Base Explorer**: Browse and audit all indexed policy markdown documents and authority classifications.
+5. **🧮 Policy & Return Calculator**: Interactive tool to verify return window eligibility based on item line and days since delivery.
+6. **📊 Interactive Evaluation Dashboard**: Run all 21 evaluation cases with one click and view categorized breakdown metrics directly in the browser.
+
 
 ### Running the Terminal CLI (Alternative)
 

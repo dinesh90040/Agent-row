@@ -3,6 +3,7 @@ import pytest
 from src.kb.retriever import KBRetriever
 from src.tools.order_lookup import OrderLookupService
 from src.agent.session_manager import SessionManager
+from src.agent.llm_client import LLMClient
 
 BASE_DIR = os.path.dirname(os.path.dirname(__file__))
 KB_DIR = os.path.join(BASE_DIR, "knowledge-base")
@@ -12,7 +13,9 @@ ORDERS_FILE = os.path.join(BASE_DIR, "data", "orders.json")
 def session_manager():
     retriever = KBRetriever(KB_DIR)
     order_service = OrderLookupService(ORDERS_FILE)
-    return SessionManager(retriever, order_service, max_history_turns=4)
+    llm = LLMClient(provider="offline")
+    return SessionManager(retriever, order_service, llm_client=llm, max_history_turns=4)
+
 
 
 def test_multiturn_canada_shipping_context(session_manager):

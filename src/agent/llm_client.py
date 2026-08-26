@@ -1,7 +1,13 @@
 import os
 import json
 import re
-from typing import List, Dict, Any, Optional, Tuple
+from typing import List, Dict, Any, Optional, Tuple, Generator
+
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
 
 class LLMResponse:
     def __init__(
@@ -14,18 +20,85 @@ class LLMResponse:
 
 
 class LLMClient:
-    def __init__(self, model_name: str = "gpt-4o-mini", api_key: Optional[str] = None, base_url: Optional[str] = None):
-        self.model_name = model_name
-        self.api_key = api_key or os.environ.get("OPENAI_API_KEY") or os.environ.get("GEMINI_API_KEY")
-        self.base_url = base_url or os.environ.get("OPENAI_BASE_URL")
-        self._openai_client = None
+    """
+    Unified LLM Client supporting Groq Cloud (ultra-fast inference), OpenAI,
+    and a deterministic offline policy engine fallback.
+    """
+    def __init__(
+        self,
+        model_name: Optional[str] = None,
+        api_key: Optional[str] = None,
+        base_url: Optional[str] = None,
+        provider: Optional[str] = None,
+    ):
+        # Resolve provider: 'groq', 'openai', 'offline', or auto-detect
+        env_provider = os.environ.get("PROVIDER", "").lower().strip()
+        self.provider = (provider or env_provider or "auto").lower()
 
+        # If running automated unit tests and no explicit provider was passed, default to deterministic
+        if "PYTEST_CURRENT_TEST" in os.environ and not provider:
+            self.provider = "offline"
+
+        if self.provider == "offline":
+            self.api_key = None
+            self.base_url = None
+            self.model_name = "offline-deterministic"
+            self._openai_client = None
+            return
+
+        # Auto-detect or use specific provider settings
+        groq_key = os.environ.get("GROQ_API_KEY")
+        openai_key = os.environ.get("OPENAI_API_KEY")
+        
+        if self.provider == "groq" or (self.provider == "auto" and groq_key):
+            self.provider = "groq"
+            self.api_key = api_key or groq_key
+            self.base_url = base_url or os.environ.get("GROQ_BASE_URL", "https://api.groq.com/openai/v1")
+            self.model_name = model_name or os.environ.get("MODEL_NAME", "openai/gpt-oss-120b")
+        elif self.provider == "openai" or (self.provider == "auto" and openai_key):
+            self.provider = "openai"
+            self.api_key = api_key or openai_key
+            self.base_url = base_url or os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1")
+            self.model_name = model_name or os.environ.get("MODEL_NAME", "gpt-4o-mini")
+        else:
+            # Fallback to direct parameters if provided
+            self.api_key = api_key or groq_key or openai_key or os.environ.get("GEMINI_API_KEY")
+            self.base_url = base_url or os.environ.get("GROQ_BASE_URL") or os.environ.get("OPENAI_BASE_URL")
+            self.model_name = model_name or os.environ.get("MODEL_NAME", "openai/gpt-oss-120b")
+
+        self._openai_client = None
         if self.api_key:
             try:
                 from openai import OpenAI
                 self._openai_client = OpenAI(api_key=self.api_key, base_url=self.base_url)
             except Exception:
                 self._openai_client = None
+
+    def get_provider_info(self) -> Dict[str, Any]:
+        """Returns metadata about the active LLM provider and model."""
+        return {
+            "provider": self.provider,
+            "model_name": self.model_name,
+            "base_url": self.base_url,
+            "is_live": bool(self._openai_client and self.api_key),
+            "masked_key": f"{self.api_key[:6]}...{self.api_key[-4:]}" if self.api_key else "None",
+        }
+
+    def test_connection(self) -> Tuple[bool, str]:
+        """Tests live connectivity to the configured provider and model."""
+        if not self._openai_client or not self.api_key:
+            return False, "No active API key or client configured."
+        try:
+            resp = self._openai_client.chat.completions.create(
+                model=self.model_name,
+                messages=[{"role": "user", "content": "Hello, respond with OK"}],
+                max_tokens=10,
+                temperature=0.0,
+            )
+            msg = resp.choices[0].message.content or ""
+            return True, f"Connected to {self.provider.upper()} ({self.model_name}): {msg.strip()}"
+        except Exception as e:
+            return False, f"Connection failed: {str(e)}"
 
     def chat_completion(
         self,
@@ -71,11 +144,39 @@ class LLMClient:
 
                 return LLMResponse(content=message.content, tool_calls=tool_calls)
             except Exception as e:
-                # Log error and use deterministic policy engine
+                # Fallback to deterministic grounded policy engine on any live error
                 pass
 
         # Offline / Deterministic Grounded Policy Engine
         return self._deterministic_policy_completion(messages, tools)
+
+    def stream_completion(
+        self,
+        messages: List[Dict[str, Any]],
+    ) -> Generator[str, None, None]:
+        """Stream response tokens when no tool calls are pending."""
+        if self._openai_client:
+            try:
+                stream = self._openai_client.chat.completions.create(
+                    model=self.model_name,
+                    messages=messages,
+                    temperature=0.0,
+                    stream=True,
+                )
+                for chunk in stream:
+                    delta = chunk.choices[0].delta
+                    if delta.content:
+                        yield delta.content
+                return
+            except Exception:
+                pass
+
+        # Offline fallback streaming (token/word simulation)
+        deterministic_resp = self._deterministic_policy_completion(messages, tools=None)
+        content = deterministic_resp.content or ""
+        words = content.split(" ")
+        for i, word in enumerate(words):
+            yield word + (" " if i < len(words) - 1 else "")
 
     def _deterministic_policy_completion(
         self,

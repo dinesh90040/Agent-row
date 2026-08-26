@@ -49,6 +49,12 @@ class SessionManager:
 
         return sess_id, turn_result
 
+    def update_llm_client(self, llm_client: LLMClient) -> None:
+        """Update active LLM client across all managed sessions."""
+        self.llm_client = llm_client
+        for session in self._sessions.values():
+            session.llm_client = llm_client
+
     def clear_session(self, session_id: str) -> bool:
         """Clear history for a specific session."""
         if session_id in self._sessions:
@@ -59,3 +65,4 @@ class SessionManager:
     def list_sessions(self) -> List[str]:
         """List active session IDs."""
         return list(self._sessions.keys())
+

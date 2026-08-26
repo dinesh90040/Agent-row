@@ -3,6 +3,8 @@ import pytest
 from src.kb.retriever import KBRetriever
 from src.tools.order_lookup import OrderLookupService
 from src.agent.agent_loop import AgentSession
+from src.agent.llm_client import LLMClient
+
 
 BASE_DIR = os.path.dirname(os.path.dirname(__file__))
 KB_DIR = os.path.join(BASE_DIR, "knowledge-base")
@@ -12,7 +14,9 @@ ORDERS_FILE = os.path.join(BASE_DIR, "data", "orders.json")
 def agent():
     retriever = KBRetriever(KB_DIR)
     order_service = OrderLookupService(ORDERS_FILE)
-    return AgentSession(retriever, order_service)
+    llm = LLMClient(provider="offline")
+    return AgentSession(retriever, order_service, llm_client=llm)
+
 
 
 def test_agent_policy_question_standard_return(agent):
